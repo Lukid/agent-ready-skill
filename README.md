@@ -4,6 +4,8 @@
 
 Produces a quantitative score (0-100) across 7 evidence-based weighted dimensions, split into a **portable** layer (valid for any agent) and a **target-specific** layer (driven by `--agents`), plus explained, fixable guidance.
 
+> **Net7-customized fork.** This fork adds an optional org-customization **profile** layer on top of the upstream model. The bundled **`net7`** profile (GitLab-first CI, an Accessibility & Compliance dimension, OpenSpec recognition, Italian-first docs) is opt-in via `--profile net7` — with no profile the behavior is identical to upstream. See [Profiles](#profiles-org-customization).
+
 ## Skills
 
 | Skill | Command | Description |
@@ -35,6 +37,13 @@ Dimension weights sum to 100; within each dimension the sub-criterion weights su
 
 **Score levels**: 🔴 0-30 Not Ready | 🟡 31-60 Partially Ready | 🟢 61-80 Ready | 🏆 81-100 Optimized
 
+## Profiles (org customization)
+
+A **profile** is an optional named overlay that adapts the model to an organization's stack and conventions **without forking the canonical rubric**. Activate one with `--profile <name>` (or commit a `.agent-ready/profile` marker file naming it); with no profile the neutral canonical model runs exactly as before. A profile may adjust dimension weights, add dimensions/sub-criteria (with their own remediation), tweak evidence patterns, and override what `fix`/`init` generate. Profile overlays are self-contained in `skills/agent-ready/references/profiles/<name>.md` and are exempt from the base-rubric sync contract.
+
+Bundled profile:
+- **`net7`** — GitLab-first CI (`.gitlab-ci.yml`, with GitHub-Actions detection override), an added **Accessibility & Compliance** dimension (WCAG/AgID + a11y-in-CI + compliance docs), **OpenSpec** recognition for the spec dimension, and **Italian-first** generated docs (`AGENTS.md`, specs). See [`skills/agent-ready/references/profiles/net7.md`](skills/agent-ready/references/profiles/net7.md).
+
 ## Why These Dimensions?
 
 The dimension set is grounded in the state-of-the-art on what actually makes agents effective, not in static-doc folklore:
@@ -59,12 +68,14 @@ Per-sub-criterion *why it matters / consequence / how to fix / effort* lives in 
 /agent-ready report --format html             # self-contained single-file HTML report
 /agent-ready diff                             # compare with previous scan
 /agent-ready init . --agents claude           # scaffold a new project to be agent-ready
+/agent-ready scan . --profile net7            # apply the Net7 org overlay (GitLab CI, accessibility, OpenSpec)
 ```
 
 Flags:
 - `--agents <list>` — comma-separated target agents from `claude,codex,opencode,pi`. Omit for portable-only + posture auto-detection. Unknown names are warned and ignored.
 - `--mode <brownfield|greenfield>` — defaults to `brownfield` (assessment + remediation of existing codebases). Greenfield is primarily served by `agent-ready-init`.
 - `--format <md|html>` — report output, defaults to `md`.
+- `--profile <name>` — apply an org customization overlay (e.g. `net7`). Omit (or rely on a `.agent-ready/profile` marker) for the neutral canonical model. See [Profiles](#profiles-org-customization).
 
 ## Output
 
@@ -87,7 +98,7 @@ Committing vs gitignoring `.agent-ready/` is your choice (the report and badge a
 
 The skills follow the [Agent Skills](https://agentskills.io) open standard. They live in `skills/` and are symlinked into `~/.claude/skills/` for Claude Code discovery.
 
-Clone and create symlinks to make the skills available:
+Clone and create symlinks to make the skills available. For the Net7-customized version (with the `net7` profile), clone this fork — `git@github.com:Lukid/agent-ready-skill.git` — instead of the upstream URL below:
 
 ```bash
 git clone https://github.com/RisorseArtificiali/agent-ready-skill.git
@@ -109,7 +120,9 @@ agent-ready-skill/
     │   ├── SKILL.md
     │   ├── references/
     │   │   ├── scoring.md           # Canonical scoring rubric & v2 JSON schema
-    │   │   └── remediation.md       # Canonical per-sub-criterion why/consequence/fix/effort
+    │   │   ├── remediation.md       # Canonical per-sub-criterion why/consequence/fix/effort
+    │   │   └── profiles/            # Optional org customization overlays
+    │   │       └── net7.md          # Net7: GitLab CI, accessibility, OpenSpec, Italian-first
     │   └── scripts/                 # Optional stdlib-only, read-only signal scripts
     │       ├── repo_map.py
     │       ├── file_metrics.py

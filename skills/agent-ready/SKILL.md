@@ -1,7 +1,7 @@
 ---
 name: agent-ready
 description: "Assess and improve a project's readiness for agentic coding. Scores 7 evidence-based dimensions (agent instructions, navigability & code intelligence, testing & feedback, CI/CD & governance, agent tooling, security & sandbox, spec-driven workflow) on a 0-100 scale with portable-vs-target layering and explained, fixable findings. Use when evaluating how well a codebase supports AI-assisted development, scaffolding a new agent-friendly project, or when the user mentions 'agent ready', 'agentic readiness', 'AGENTS.md', or 'AI-ready project'."
-argument-hint: "[scan|fix|report|diff|init] [path-or-github-url] [--agents claude,codex,opencode,pi] [--mode brownfield|greenfield] [--format md|html]"
+argument-hint: "[scan|fix|report|diff|init] [path-or-github-url] [--agents claude,codex,opencode,pi] [--mode brownfield|greenfield] [--format md|html] [--profile net7]"
 allowed-tools: Bash(git:*) Bash(find:*) Bash(python3:*) Bash(mkdir:*) Bash(mv:*) Read Grep Glob Write
 ---
 
@@ -19,6 +19,7 @@ Parse `$ARGUMENTS` into a sub-command, a target, and flags.
    - `--agents <list>` — comma-separated target agents from `claude,codex,opencode,pi`. Unknown names → warn and ignore. Omitted → posture auto-detection (see below).
    - `--mode <brownfield|greenfield>` — defaults to `brownfield`.
    - `--format <md|html>` — report output format, defaults to `md`. `html` produces a self-contained single-file report.
+   - `--profile <name>` — apply an org customization overlay from `references/profiles/<name>.md` (e.g. `net7`). Omitted → profile auto-resolution (see below).
 
 | Input | Sub-command | Target | Flags |
 |-------|------------|--------|-------|
@@ -45,14 +46,21 @@ Parse `$ARGUMENTS` into a sub-command, a target, and flags.
 - A single dominant vendor dir (e.g. only `.claude/`) and no `AGENTS.md` → infer that agent, and note that the user should confirm with `--agents`.
 - Otherwise → portable-only scoring + a note prompting the user to declare targets.
 
+**Profile resolution** (applies to all sub-commands; first match wins):
+1. `--profile <name>` flag → use that profile.
+2. else a `.agent-ready/profile` marker file in the target (single line naming the profile) → use it.
+3. else → no profile (neutral canonical model).
+
+A resolved profile must exist at `references/profiles/<name>.md`; if not, warn and continue neutral. Forward the resolved profile name to the dispatched sub-command. See [references/scoring.md](references/scoring.md) "Profiles (org customization layer)".
+
 ## Sub-command Dispatch
 
-Route to the appropriate skill, forwarding the resolved target and flags:
-- **scan**: invoke `/agent-ready-scan <target> [--agents …] [--mode …]`
-- **fix**: invoke `/agent-ready-fix <target> [--agents …]`
-- **report**: invoke `/agent-ready-report <target> [--format md|html]`
-- **diff**: invoke `/agent-ready-diff <target>`
-- **init**: invoke `/agent-ready-init <target> [--agents …]` — greenfield scaffolding of a portable-first agent-ready baseline for a new/empty project.
+Route to the appropriate skill, forwarding the resolved target, flags, and resolved `--profile`:
+- **scan**: invoke `/agent-ready-scan <target> [--agents …] [--mode …] [--profile …]`
+- **fix**: invoke `/agent-ready-fix <target> [--agents …] [--profile …]`
+- **report**: invoke `/agent-ready-report <target> [--format md|html] [--profile …]`
+- **diff**: invoke `/agent-ready-diff <target> [--profile …]`
+- **init**: invoke `/agent-ready-init <target> [--agents …] [--profile …]` — greenfield scaffolding of a portable-first agent-ready baseline for a new/empty project.
 
 ## Scoring Reference
 
@@ -86,6 +94,8 @@ For full scoring details, sub-criteria definitions, layer math, and the JSON sch
 | `pi` | `AGENTS.md` or `CLAUDE.md`, `.pi/SYSTEM.md` | `.pi/` | (no native sandbox) | Agent Skills standard |
 
 **Levels**: 🔴 0-30 Not Ready | 🟡 31-60 Partially Ready | 🟢 61-80 Ready | 🏆 81-100 Optimized
+
+**Profiles** (optional org overlay): `--profile <name>` (or a `.agent-ready/profile` marker) applies an overlay from `references/profiles/<name>.md` that may adjust weights, add dimensions/sub-criteria, and override generated templates — without editing the canonical rubric. Bundled: `net7` (GitLab-first CI, Accessibility & Compliance dimension, OpenSpec recognition, Italian-first docs). No profile → neutral canonical model.
 
 **Output**: all artifacts go to a vendor-neutral `.agent-ready/` directory in the project root (report `.md`/`.html`, `agent-ready-scores.json`, `badge.svg`).
 

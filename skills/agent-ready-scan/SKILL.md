@@ -1,7 +1,7 @@
 ---
 name: agent-ready-scan
 description: "Full diagnostic scan of a project's agentic coding readiness. Evaluates 7 evidence-weighted dimensions (agent instructions, navigability & code intelligence, testing & feedback, CI/CD & governance, agent tooling, security & sandbox, spec-driven workflow & docs) with portable-vs-target layering, an optional --agents target list, and helper-script signals, producing a 0-100 score plus explained findings. Use when you need to evaluate how AI-ready a codebase is."
-argument-hint: "[path-or-url] [--agents claude,codex,opencode,pi] [--mode brownfield|greenfield] [--format md|html]"
+argument-hint: "[path-or-url] [--agents claude,codex,opencode,pi] [--mode brownfield|greenfield] [--format md|html] [--profile net7]"
 allowed-tools: Bash(python3:*) Bash(git:*) Bash(find:*) Bash(wc:*) Bash(mkdir:*) Read Grep Glob Write
 ---
 
@@ -23,17 +23,18 @@ Parse `$ARGUMENTS` (order-independent flags):
 2. **`--agents`** — comma list from `{claude, codex, opencode, pi}`. Unknown names → warn and ignore. These activate the **target** sub-criteria and select the artifact mapping (see scoring.md "Agent → artifacts mapping").
 3. **`--mode`** — `brownfield` (default) | `greenfield`. Greenfield only relaxes remediation framing; scoring is unchanged.
 4. **`--format`** — `md` (default) | `html`. `html` additionally emits a self-contained HTML report in PERSIST.
+5. **`--profile`** — org overlay name (e.g. `net7`). If absent, look for a `.agent-ready/profile` marker file in the target (single line = profile name); if neither, no profile. When resolved, **read `.claude/skills/agent-ready/references/profiles/<name>.md`** and apply it as an overlay per scoring.md "Profiles (org customization layer)": post-overlay dimension weights, any added dimensions/sub-criteria (with layer tags + remediation), adjusted evidence patterns for existing sub-criteria, and recorded defaults. If the file is missing, warn and continue with the neutral canonical model.
 
 **Posture detection** (only when `--agents` is absent), per scoring.md:
 - `AGENTS.md` present → **portable** posture; target layer reported as "not declared" (target sub-criteria → `na`, excluded from denominators).
 - No `AGENTS.md` but exactly one dominant vendor dir (e.g. only `.claude/`) → **infer** that single agent as the target, and note that the user should confirm with `--agents`.
 - Otherwise → portable-only, with a note prompting the user to declare targets.
 
-Record `declared_agents` (explicit or inferred; empty list when portable-only) and `mode` for the JSON output.
+Record `declared_agents` (explicit or inferred; empty list when portable-only), `mode`, and `profile` (the resolved profile name, or omit/`null` when none) for the JSON output.
 
 ## Phase 1: DISCOVER
 
-Resolve the target, then run these **seven discovery batches in parallel** (one batch per dimension) using simultaneous Glob/Grep/find/Read calls. Exclude `.git/`, `node_modules/`, `.venv/`, `venv/`, `dist/`, `build/`, `__pycache__/` from walks. Reward partial effort; cite exactly what is found or missing.
+Resolve the target, then run these **seven discovery batches in parallel** (one batch per dimension) using simultaneous Glob/Grep/find/Read calls. Exclude `.git/`, `node_modules/`, `vendor/` (Composer deps), `.venv/`, `venv/`, `dist/`, `build/`, `__pycache__/` from walks. Reward partial effort; cite exactly what is found or missing.
 
 ### Batch 1 — Agent Instructions & Context (`agent_instructions_context`, weight 18)
 - Glob the **primary instruction file**: `AGENTS.md` (portable canonical). Also locate declared/vendor files: `CLAUDE.md`, `.opencode/agent/*.md`, `opencode.json`, `.pi/SYSTEM.md`, and legacy `**/.cursorrules`, `**/.github/copilot-instructions.md`.
@@ -44,14 +45,14 @@ Resolve the target, then run these **seven discovery batches in parallel** (one 
 ### Batch 2 — Navigability & Code Intelligence (`navigability_code_intelligence`, weight 18)
 - Glob a **committed repo map / index**: `PROJECT_INDEX.md`, `repo-map*`, `INDEX.md`, `**/ARCHITECTURE.md`. Absence is not penalized if a map is cleanly generatable (the `repo_map.py` script decides this in SCRIPT phase).
 - Assess **semantic-nav amenability**: typed languages / language-server configs (`tsconfig.json`, `pyrightconfig.json`, `mypy.ini`, `.editorconfig`, `*.gemspec`, `go.mod`) and analyzable structure.
-- Assess **dependency & structure clarity**: manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`) and monorepo metadata (`nx.json`, `pnpm-workspace.yaml`, `lerna.json`, `turbo.json`) → derivable dependency graph / clear module boundaries.
+- Assess **dependency & structure clarity**: manifests (`package.json`, `composer.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`) and monorepo metadata (`nx.json`, `pnpm-workspace.yaml`, `lerna.json`, `turbo.json`) → derivable dependency graph / clear module boundaries.
 - Glob **README** at root; read to confirm overview + setup + usage.
 - Glob **machine-readable contracts**: `**/openapi*.{yml,yaml,json}`, `**/swagger*`, `**/*.proto`, `**/*.graphql`, `**/schema.graphql`.
 - **File-size sanity** is computed by `file_metrics.py` (SCRIPT phase); fallback heuristic: `find <target> \( -name '*.py' -o -name '*.ts' -o -name '*.js' -o -name '*.go' -o -name '*.rs' \) -not -path '*/node_modules/*' | xargs wc -l 2>/dev/null | awk '$1 > 500'`.
 
 ### Batch 3 — Testing & Feedback (`testing_feedback`, weight 16)
 - Glob the **test suite**: `**/test*/**/*.{py,js,ts,go,rs}`, `**/*_test.{py,go}`, `**/*test*.{py,js,ts}`, `**/*spec*.{js,ts}`, `**/__tests__/**`.
-- **Test commands documented** is computed by `test_commands.py`; fallback: Grep `AGENTS.md`/`CLAUDE.md`/`Makefile`/`package.json`/`pyproject.toml`/`justfile`/`Taskfile*` for `test`/`pytest`/`jest`/`vitest`/`cargo test`/`go test`.
+- **Test commands documented** is computed by `test_commands.py` (reads Makefile/`package.json`/`composer.json`/`pyproject.toml`/justfile/Taskfile); fallback: Grep `AGENTS.md`/`CLAUDE.md`/`Makefile`/`package.json`/`composer.json`/`pyproject.toml`/`justfile`/`Taskfile*` for `test`/`pytest`/`jest`/`vitest`/`cargo test`/`go test`/`phpunit`/`pest`.
 - **Fast feedback loop**: look for a documented quick subset (markers, `-k`, watch mode, `make test-fast`) and runtime hints.
 - **Feedback quality**: sample 3-5 test files for descriptive assertion messages (penalize bare `assert x` without message); detect a type-checker config (`mypy.ini`/`setup.cfg [mypy]`, `pyrightconfig.json`, `tsconfig.json` with `"strict": true`). Also fed by `coverage_signals.py`.
 - **Coverage**: Glob `**/.coveragerc`, `pytest.ini`/`pyproject.toml` coverage sections, `**/jest.config*`/`**/vitest.config*` coverage thresholds, `**/codecov.yml`; or meaningful test breadth.
@@ -113,6 +114,8 @@ Probe availability once: `python3 --version`.
 
 ## Phase 3: SCORE
 
+**Profile overlay** (if a profile was resolved in Phase 0): apply it before scoring, per scoring.md "Profiles (org customization layer)" and the profile file's own tables — replace the dimension weights with the profile's post-overlay weights, append any profile-added dimensions and sub-criteria (scored on the same rubric, using the profile's evidence patterns, layer tags, and remediation), and apply any evidence-pattern adjustments to existing sub-criteria (e.g. the `net7` profile recognizes `openspec/` for `spec_tasks_dir`/`acceptance_criteria`). Score the full **post-overlay** dimension set (verify weights still total 100). With no profile, score exactly the canonical seven.
+
 For each dimension, score every **evaluated, non-`na`** sub-criterion on the canonical 0/25/50/75/100 rubric (scoring.md "Scoring rubric"), folding in DISCOVER evidence and SCRIPT signals. Then compute, per scoring.md "Score calculation":
 
 ```
@@ -167,6 +170,8 @@ Full report: .agent-ready/agent-ready-report.md
 Run `/agent-ready fix` to auto-generate the skill-fixable items.
 ```
 
+The breakdown above shows the canonical seven at their base weights. **When a profile is active**, the dimension labels, `/weight` denominators, and the active profile name reflect the **post-overlay** values, and any profile-added dimensions are appended to the breakdown (e.g. for `net7`: `Accessibility & Compliance … /8`, and the other denominators shift to the profile's weights). Add a `**Profile**: <name>` line to the header when one is active.
+
 **Bar format** (scoring.md "ASCII bar chart format"): 16 chars wide, `█` filled + `░` empty, fill ratio = `weighted_score / dimension_weight`. Example: 12.6/18 = 70% → `███████████░░░░░`.
 
 ## Phase 5: PERSIST
@@ -174,7 +179,7 @@ Run `/agent-ready fix` to auto-generate the skill-fixable items.
 `mkdir -p .agent-ready` in the **project root** (vendor-neutral; replaces v1 `claudedocs/`), then write:
 
 ### `.agent-ready/agent-ready-scores.json`
-The full **v2 schema** from scoring.md ("JSON schema v2"): `schema_version: 2`, `project`, `timestamp` (ISO-8601), `mode`, `declared_agents`, `overall_score`, `level`, `layers.{portable, target_specific}` with `score`/`max` (+ `agents`), the seven `dimensions` (each `weight`/`raw_score`/`weighted_score`/`subcriteria`), `script_signals` (with `available` and summarized raw outputs), and `top_improvements`. Each sub-criterion entry carries `score`, `weight`, `layer`, `evidence`, `na`, `why`, `consequence`, `fixable_by`, `fix_ref`, `effort`.
+The full **v2 schema** from scoring.md ("JSON schema v2"): `schema_version: 2`, `project`, `timestamp` (ISO-8601), `mode`, `declared_agents`, `profile` (resolved profile name, or omit/`null` when none), `overall_score`, `level`, `layers.{portable, target_specific}` with `score`/`max` (+ `agents`), the `dimensions` (the canonical seven, plus any profile-added dimensions, each at its **post-overlay** `weight` with `raw_score`/`weighted_score`/`subcriteria`), `script_signals` (with `available` and summarized raw outputs), and `top_improvements`. Each sub-criterion entry carries `score`, `weight`, `layer`, `evidence`, `na`, `why`, `consequence`, `fixable_by`, `fix_ref`, `effort`.
 
 ### `.agent-ready/agent-ready-report.md`
 A **single layered Markdown** report, top-to-bottom:

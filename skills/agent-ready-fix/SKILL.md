@@ -1,7 +1,7 @@
 ---
 name: agent-ready-fix
 description: "Remediate a project's agentic-readiness gaps by generating missing, project-specific files: AGENTS.md (primary, vendor-neutral) + target bridges, .env.example, .gitignore secret coverage, docs/agent-execution.md, CI + pre-commit baselines, Dependabot/Renovate, specs/ADR/issue templates, Makefile targets, and a generated repo index. Reads prior scores, prioritizes by impact, acts only on skill/partial-fixable sub-criteria, surfaces manual ones, and shows a before/after delta. Use after /agent-ready scan to close identified gaps."
-argument-hint: "[dimension-id] [path] [--agents claude,codex,opencode,pi]"
+argument-hint: "[dimension-id] [path] [--agents claude,codex,opencode,pi] [--profile net7]"
 disable-model-invocation: true
 allowed-tools: Bash(git:*) Bash(find:*) Bash(wc:*) Bash(mkdir:*) Bash(mv:*) Bash(ln:*) Bash(python3:*) Read Grep Glob Write
 ---
@@ -20,12 +20,13 @@ Parse `$ARGUMENTS` (order-independent):
 - **dimension-id** — an optional dimension or sub-criterion id (e.g. `security_sandbox`, `secret_hygiene`). If present, restrict remediation to that scope; else fix all impactful gaps.
 - **path** — first non-flag, non-id token: target dir (default cwd).
 - **`--agents`** — target list (`claude,codex,opencode,pi`). If absent, detect posture as scan does: `AGENTS.md` present → portable; a single dominant vendor dir (e.g. only `.claude/`) → infer that agent. Targets drive bridge generation only.
+- **`--profile`** — org overlay name (e.g. `net7`). If absent, adopt the `profile` recorded in the loaded scores (Phase 1), else a `.agent-ready/profile` marker, else none. When a profile is active, **read `.claude/skills/agent-ready/references/profiles/<name>.md`** and apply its **template overrides + remediation** (Phase 4); its added sub-criteria pull `fixable_by`/`fix_ref` from the profile file, not `remediation.md`.
 
 ## Phase 1: LOAD PRIOR SCORES
 
 1. Read `.agent-ready/agent-ready-scores.json` (v2 path; replaces v1 `claudedocs/`).
-2. If missing or `schema_version != 2`, invoke `/agent-ready-scan <path> [--agents ...]` first, then re-read.
-3. Parse each dimension's `raw_score` and per-sub-criterion `{ score, fixable_by, na }`.
+2. If missing or `schema_version != 2`, invoke `/agent-ready-scan <path> [--agents ...] [--profile ...]` first, then re-read.
+3. Parse each dimension's `raw_score` and per-sub-criterion `{ score, fixable_by, na }` (iterate the `dimensions` keys present — there may be profile-added dimensions beyond the canonical seven). If `--profile` was not given, adopt the scores' `profile` field so generators match the scored model.
 
 ## Phase 2: PRIORITIZE
 
@@ -34,8 +35,8 @@ Rank gaps by **impact** = `dimension_weight × (100 − raw_score) / 100` (highe
 ## Phase 3: UNDERSTAND THE PROJECT
 
 Before generating anything, read the project so output is contextual, never boilerplate:
-- **Stack**: `pyproject.toml`, `package.json`, `go.mod`, `Cargo.toml`, `pom.xml`, etc.
-- **Commands**: existing build/test/lint from Makefile, `package.json` scripts, `pyproject.toml` `[tool.*]`, `tox.ini`. Use `test_commands.py` when `python3` is available.
+- **Stack**: `pyproject.toml`, `package.json`, `composer.json`, `go.mod`, `Cargo.toml`, `pom.xml`, etc.
+- **Commands**: existing build/test/lint from Makefile, `package.json` scripts, `composer.json` scripts (PHP), `pyproject.toml` `[tool.*]`, `tox.ini`. Use `test_commands.py` when `python3` is available.
 - **Tooling**: ruff/eslint/prettier/rustfmt/mypy/tsconfig config present.
 - **Structure & conventions**: top-level dirs, naming style, workspace/monorepo boundaries.
 - **Env vars**: grep for `os.environ`/`os.getenv`/`process.env`/`env::var`/`System.getenv` references.
@@ -83,6 +84,14 @@ For each prioritized gap, map its sub-criterion id to a generator below (`fixabl
 - `adr_decisions` (partial): scaffold `docs/adr/0001-record-architecture-decisions.md` (ADR template).
 - `docs_comprehension_signals` (partial): scaffold an `ARCHITECTURE.md` skeleton and a `CHANGELOG.md`; report type/docstring coverage gaps from `coverage_signals.py`.
 
+### Profile overrides (when a profile is active)
+
+If a profile was resolved, its `references/profiles/<name>.md` "Generated-file template overrides" section **replaces or augments** the generators above. Apply those instead of the canonical defaults; everything else (confirmation gate, never-overwrite, detected-not-invented) is unchanged. For the bundled `net7` profile:
+- **CI** → emit `.gitlab-ci.yml` (GitLab CI) running the detected test/lint commands, **not** `.github/workflows/ci.yml` — unless detection says GitHub (`.github/workflows/` present or `origin` host is github.com).
+- **`AGENTS.md`** → Italian-first scaffold (`## Panoramica`, `## Comandi`, `## Struttura`, `## Convenzioni`, `## Esecuzione sicura`, `## Accessibilità & Conformità`); commands/paths/tool names stay native.
+- **Spec dimension** → if `openspec/` exists, recognize it and do **not** generate a competing `specs/`; if absent, scaffold an OpenSpec-style baseline (`openspec/` + a change template with acceptance criteria) instead of `specs/TEMPLATE.md`.
+- **`accessibility_compliance`** (profile-added dimension): `a11y_in_ci` (skill) adds a `pa11y-ci`/`lhci`/axe job to the pipeline; `wcag_signals` (partial) adds an a11y testing-tool config + an "Accessibilità" section in `AGENTS.md`; `compliance_docs` (partial) scaffolds `docs/accessibilita.md` (AgID-aligned statement stub) + a privacy/GDPR note stub, in Italian. Pull these sub-criteria's `fixable_by`/`fix_ref` from the profile file.
+
 ## Phase 5: CONFIRMATION GATE
 
 List **every** file to be created or appended, then wait for explicit approval. Show what each does and mark files that already exist as skipped. Do not write anything before approval.
@@ -115,7 +124,7 @@ After approval, write the approved files. Append (never overwrite) where sensibl
 
 ## Phase 8: RE-SCAN & DELTA
 
-Re-run the scan logic (`/agent-ready-scan <path> [--agents ...]`) to recompute scores, then show a before/after delta:
+Re-run the scan logic (`/agent-ready-scan <path> [--agents ...] [--profile ...]`) to recompute scores, then show a before/after delta:
 
 ```
 ## 🔧 Agent-Ready Fix Results

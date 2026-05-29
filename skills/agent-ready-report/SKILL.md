@@ -1,7 +1,7 @@
 ---
 name: agent-ready-report
 description: "Render the v2 agentic readiness assessment as a single layered Markdown report in .agent-ready/. Includes an executive summary with ASCII bars, Portable-vs-Target layer analysis, per-dimension detail with explained findings (why / consequence / how-to-fix / effort) for every sub-criterion below 100, and a remediation roadmap. Generates a README badge and supports --format html. Use after a scan to produce a shareable readiness report."
-argument-hint: "[refresh] [path] [--format md|html]"
+argument-hint: "[refresh] [path] [--format md|html] [--profile net7]"
 allowed-tools: Bash(git:*) Bash(find:*) Bash(wc:*) Bash(mkdir:*) Bash(python3:*) Read Grep Glob Write
 ---
 
@@ -13,13 +13,13 @@ Render the persisted v2 scores into a single, human-readable Markdown report. Th
 
 **Remediation registry**: `.claude/skills/agent-ready/references/remediation.md` — keyed by the same sub-criterion ids, supplies `why` / `consequence` / `fixable_by` / `fix_ref` / `effort` for every finding. The scan copies these fields into the JSON; if a finding is missing one, read it from here.
 
-`$ARGUMENTS` may contain `refresh` (force a fresh scan), an optional target path, and `--format md|html` (default `md`).
+`$ARGUMENTS` may contain `refresh` (force a fresh scan), an optional target path, `--format md|html` (default `md`), and `--profile <name>`.
 
 ## Step 1: Load or Generate Scores
 
 1. Read `.agent-ready/agent-ready-scores.json` (the v2 scores written by the scan).
-2. If the file is **missing**, or `$ARGUMENTS` contains `refresh`, or `schema_version != 2`: invoke `/agent-ready-scan` (passing through any target path) to (re)generate it, then read the result.
-3. Validate `schema_version == 2`. Extract `project`, `overall_score`, `level`, `mode`, `declared_agents`, `layers`, `dimensions`, and `top_improvements`.
+2. If the file is **missing**, or `$ARGUMENTS` contains `refresh`, or `schema_version != 2`: invoke `/agent-ready-scan` (passing through any target path and `--profile`) to (re)generate it, then read the result.
+3. Validate `schema_version == 2`. Extract `project`, `overall_score`, `level`, `mode`, `declared_agents`, `profile`, `layers`, `dimensions`, and `top_improvements`.
 
 ## Step 2: Write the Layered Markdown Report
 
@@ -27,8 +27,8 @@ Write a SINGLE file to `.agent-ready/agent-ready-report.md` (`mkdir -p .agent-re
 
 ### Section 1 — Executive Summary
 
-- Project name, generation date, **overall score + level emoji** (🔴/🟡/🟢/🏆 per scoring.md), `mode`, and `declared_agents` (or "not declared — portable posture").
-- A **16-wide ASCII bar per dimension** using `█`/`░`, fill ratio = `weighted_score / dimension_weight`, labelled with `weighted/weight`. Format exactly as in scoring.md "ASCII bar chart format":
+- Project name, generation date, **overall score + level emoji** (🔴/🟡/🟢/🏆 per scoring.md), `mode`, `declared_agents` (or "not declared — portable posture"), and **`profile`** when present (e.g. "Profile: net7").
+- A **16-wide ASCII bar per dimension** using `█`/`░`, fill ratio = `weighted_score / dimension_weight`, labelled with `weighted/weight`. One bar **per dimension present in `dimensions`** (the canonical seven, plus any profile-added dimension such as `Accessibility & Compliance`; denominators reflect the post-overlay weights). Format exactly as in scoring.md "ASCII bar chart format":
 
 ```
 Agent Instructions & Context      ███████████░░░░░  12.6/18
@@ -55,11 +55,11 @@ If no targets are declared, state that target sub-criteria are `n/a` and exclude
 
 ### Section 3 — Per-Dimension Detail
 
-For each of the 7 dimensions (in scoring.md order), emit:
+For each dimension present in `dimensions` (canonical scoring.md order first, then any profile-added dimensions), emit:
 
 1. A heading with raw + weighted score: `### N. <Dimension> (raw <raw_score>/100 · weighted <weighted_score>/<weight>)`.
 2. A **sub-criteria table**: `| Sub-criterion | Score | Layer | Evidence |`. Mark `na` rows as `n/a`.
-3. **Explained findings** — for **every sub-criterion scoring < 100** (and not `na`), ordered by sub-weight × (100 − score) descending, render this block from the JSON finding (fields sourced from remediation.md):
+3. **Explained findings** — for **every sub-criterion scoring < 100** (and not `na`), ordered by sub-weight × (100 − score) descending, render this block from the JSON finding (fields sourced from remediation.md, or from the active profile for profile-added sub-criteria — the scan copies them into the JSON either way):
 
 ```markdown
 #### ⚠️ <sub_criterion_id> — <score>/100  ·  layer: <portable|target>  ·  effort: <Low|Med|High>

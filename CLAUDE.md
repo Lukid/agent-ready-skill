@@ -24,8 +24,9 @@ Six skills under `skills/`, each a directory with a `SKILL.md` (agentskills.io f
 ### The two canonical references
 
 `skills/agent-ready/references/` holds the single sources of truth:
-- **scoring.md** — the 7 dimensions, weights, sub-criteria + layer tags, formulas, and the v2 JSON schema.
+- **scoring.md** — the 7 dimensions, weights, sub-criteria + layer tags, formulas, the v2 JSON schema, and the **Profiles** overlay mechanism.
 - **remediation.md** — per-sub-criterion `why` / `consequence` / `fixable_by` / `fix_ref` / `effort`, keyed by the same sub-criterion ids.
+- **profiles/** — optional, self-contained org customization overlays (e.g. `net7.md`) applied via `--profile <name>` or a `.agent-ready/profile` marker. A profile may adjust weights, add dimensions/sub-criteria (with their own remediation), tweak evidence patterns, and override generated-file templates — **without** editing the canonical files.
 
 ### The script layer
 
@@ -53,6 +54,8 @@ The same rubric facts are **restated** in several places. When you change any sc
 - `skills/agent-ready-scan/SKILL.md` (discovery batches, scoring, JSON schema)
 - `README.md` (Scoring Dimensions table + "Why These Dimensions?")
 
+**Profile overlays are exempt from this sync contract.** A file under `references/profiles/` is a self-contained overlay: its weights, added dimensions/sub-criteria, remediation, and template overrides live only in that one file and must **not** be restated across the five sites above. The sync contract governs the neutral **base** rubric only. (The mechanism itself — how a profile is selected and applied, the optional `profile` JSON field — is documented in `scoring.md` "Profiles" and consumed by every SKILL.md, so changes to the *mechanism* still touch the relevant SKILL.md files.)
+
 Score math (in `scoring.md`):
 ```
 raw_score_d      = Σ(sub_score_i × sub_weight_i) / Σ(sub_weight_i over evaluated, non-na)   # 0-100
@@ -68,6 +71,7 @@ target_subscore   = Σ contributions of target sub-criteria
 
 - **agentskills.io format**: keep the YAML frontmatter intact. `allowed-tools` constrains what the skill may run — if you add a Bash invocation (e.g. `python3` for the script layer), the matching `Bash(...)` pattern must be present.
 - **Adding a sub-criterion**: rebalance internal weights so the dimension still sums to 100, add a `remediation.md` entry with a matching id, then propagate to all five sync-contract sites above.
+- **Adding or editing a profile**: keep it a single self-contained file under `references/profiles/<name>.md` carrying its own weight overlay, any added dimensions/sub-criteria, their remediation, and template overrides. Post-overlay dimension weights must total 100 and each dimension's sub-weights must total 100. Do **not** restate profile content across the sync sites; do add it to the README "Profiles" list and the bundled-profile note. Stack detection stays **generic** (no per-stack adapters) — profiles rely on the base scan's detection.
 - **Adding a new skill**: create `skills/<name>/SKILL.md`, add it to the README skills table + directory structure, and add it to the install symlink loop in both `README.md` and `CONTRIBUTING.md`.
 - **Editing scripts**: keep them stdlib-only and read-only; emit JSON to stdout; never execute target project code.
 - ASCII bars in output are **16 chars wide**, `█` filled / `░` empty, fill ratio = `weighted_score / dimension_weight`.

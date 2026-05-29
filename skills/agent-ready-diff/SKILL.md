@@ -1,7 +1,7 @@
 ---
 name: agent-ready-diff
 description: "Compare the current agentic readiness state against a previous v2 assessment. Shows per-dimension deltas (📈/📉/➡️), overall delta, and Portable/Target layer deltas, citing the files that drove each change. v2-schema only: if no comparable v2 baseline exists, runs a fresh scan instead of diffing. Use after making changes to measure progress."
-argument-hint: "[path-to-previous-scores-json] [path]"
+argument-hint: "[path-to-previous-scores-json] [path] [--profile net7]"
 allowed-tools: Bash(git:*) Bash(find:*) Bash(wc:*) Bash(mkdir:*) Bash(mv:*) Bash(python3:*) Read Grep Glob Write
 ---
 
@@ -11,7 +11,7 @@ Compare the current project against a previous **v2** agentic readiness assessme
 
 **Canonical rubric**: `.claude/skills/agent-ready/references/scoring.md` — dimensions, sub-criterion ids, weights, layer tags, levels, score math, and the v2 JSON schema (`schema_version: 2`). Read it; do not re-derive numbers here.
 
-`$ARGUMENTS` may contain a path to a previous scores JSON (defaults to `.agent-ready/agent-ready-scores.json`) and an optional target path passed through to the scan.
+`$ARGUMENTS` may contain a path to a previous scores JSON (defaults to `.agent-ready/agent-ready-scores.json`), an optional target path, and `--profile <name>` — both passed through to the scan.
 
 ## Step 1: Load Previous Baseline (v2-only gate)
 
@@ -19,19 +19,21 @@ Compare the current project against a previous **v2** agentic readiness assessme
 2. **Gate — comparable v2 baseline required**:
    - If the file is **missing**, OR it parses but `schema_version != 2` (e.g. a v1 file or unversioned):
      - Report: **"No comparable v2 baseline found"** — explain that v2 changed the dimensions, so v1/missing scores cannot be diffed (per scoring.md migration / PRD §11).
-     - Run a **fresh v2 scan** instead (invoke `/agent-ready-scan`, passing any target path) so the user gets a current baseline for next time.
+     - Run a **fresh v2 scan** instead (invoke `/agent-ready-scan`, passing any target path and `--profile`) so the user gets a current baseline for next time.
      - **Stop here** — do not attempt a delta.
-3. Otherwise, capture the previous `project`, `timestamp`, `overall_score`, `level`, `layers`, and per-dimension `weighted_score`/`raw_score` as the baseline.
+3. Otherwise, capture the previous `project`, `timestamp`, `overall_score`, `level`, `profile`, `layers`, and per-dimension `weighted_score`/`raw_score` as the baseline.
 
 ## Step 2: Archive & Rescan
 
 1. Archive the baseline so it is not overwritten: `mv .agent-ready/agent-ready-scores.json .agent-ready/agent-ready-scores.prev.json`.
-2. Run a fresh full scan (invoke `/agent-ready-scan`, passing any target path) to write the **current** `.agent-ready/agent-ready-scores.json`.
+2. Run a fresh full scan (invoke `/agent-ready-scan`, passing any target path and `--profile`) to write the **current** `.agent-ready/agent-ready-scores.json`.
 3. Read the new file and confirm `schema_version == 2`.
 
 ## Step 3: Compute Deltas
 
-For each of the 7 dimensions:
+**Profile check first**: if `current.profile != previous.profile`, the two runs used different weight/dimension sets — a profile change shifts weights and may add/remove dimensions, so deltas are not a like-for-like comparison. Call this out prominently (like a layer-max shift) and attribute movement to the profile change, not to real improvements. Dimensions present in only one run are reported as added/removed, not as a delta.
+
+For each dimension present in both runs' `dimensions` (canonical seven plus any profile-added):
 - `delta = current.weighted_score − previous.weighted_score`
 - Direction: 📈 improved (`> 0`), 📉 regressed (`< 0`), ➡️ unchanged (`= 0`).
 

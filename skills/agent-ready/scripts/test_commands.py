@@ -6,6 +6,7 @@ Feeds (PRD-1): Dim 3 ``test_commands_documented``.
 Extracts test / build / lint command definitions from:
     - Makefile (targets)
     - package.json (scripts)
+    - composer.json (scripts; PHP tools in require / require-dev)
     - pyproject.toml ([tool.poetry.scripts], [project.scripts], common tool cfg)
     - justfile / Justfile (recipes)
     - Taskfile.yml / Taskfile.yaml (tasks)
@@ -46,9 +47,24 @@ except ImportError:  # Python < 3.11
     _HAS_TOMLLIB = False
 
 # Keyword classification for command names.
-_TEST_KEYS = ("test", "tests", "pytest", "spec", "check", "ci")
+_TEST_KEYS = ("test", "tests", "pytest", "phpunit", "pest", "spec", "check", "ci")
 _BUILD_KEYS = ("build", "compile", "bundle", "dist", "package")
-_LINT_KEYS = ("lint", "format", "fmt", "style", "ruff", "eslint", "flake8", "prettier", "black")
+_LINT_KEYS = ("lint", "format", "fmt", "style", "ruff", "eslint", "flake8", "prettier", "black",
+              "phpcs", "phpcbf", "phpstan", "psalm", "phpmd", "pint", "cs-fix", "csfixer",
+              "analyse", "analyze")
+
+# composer require / require-dev package substrings -> normalized tool name.
+_COMPOSER_TOOL_SUBSTR = (
+    ("phpunit", "phpunit"),
+    ("pestphp/pest", "pest"),
+    ("laravel/pint", "pint"),
+    ("php-cs-fixer", "php-cs-fixer"),
+    ("php_codesniffer", "phpcs"),
+    ("phpstan", "phpstan"),
+    ("psalm", "psalm"),
+    ("phpmd", "phpmd"),
+    ("rector", "rector"),
+)
 
 
 def _classify(name: str) -> str:
@@ -103,6 +119,43 @@ def _parse_package_json(text: str, warnings: list[str]) -> list[dict]:
                 {"name": name, "command": cmd if isinstance(cmd, str) else "", "category": _classify(name)}
             )
     return out
+
+
+def _parse_composer_json(text: str, warnings: list[str]) -> dict:
+    """Extract composer scripts + tools declared in require / require-dev.
+
+    composer ``scripts`` values may be a string or a list of strings.
+    """
+    result = {"scripts": [], "configured_tools": []}
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, ValueError):
+        warnings.append("composer.json is not valid JSON")
+        return result
+    if not isinstance(data, dict):
+        return result
+    scripts = data.get("scripts")
+    if isinstance(scripts, dict):
+        for name, cmd in scripts.items():
+            if isinstance(cmd, list):
+                command = " && ".join(str(c) for c in cmd)
+            elif isinstance(cmd, str):
+                command = cmd
+            else:
+                command = ""
+            result["scripts"].append({"name": name, "command": command, "category": _classify(name)})
+    seen: set[str] = set()
+    for section in ("require", "require-dev"):
+        deps = data.get(section)
+        if not isinstance(deps, dict):
+            continue
+        for pkg in deps.keys():
+            low = str(pkg).lower()
+            for needle, tool in _COMPOSER_TOOL_SUBSTR:
+                if needle in low and tool not in seen:
+                    seen.add(tool)
+                    result["configured_tools"].append(tool)
+    return result
 
 
 def _parse_pyproject(text: str, warnings: list[str]) -> dict:
@@ -214,6 +267,13 @@ def collect(root: str, warnings: list[str]) -> dict:
         if text is not None:
             sources["package_json"] = {"file": "package.json", "scripts": _parse_package_json(text, warnings)}
 
+    # composer.json (PHP)
+    p = os.path.join(root, "composer.json")
+    if os.path.isfile(p):
+        text = _read_text(p)
+        if text is not None:
+            sources["composer"] = {"file": "composer.json", **_parse_composer_json(text, warnings)}
+
     # pyproject.toml
     p = os.path.join(root, "pyproject.toml")
     if os.path.isfile(p):
@@ -258,10 +318,12 @@ def collect(root: str, warnings: list[str]) -> dict:
                 has_lint = True
         configured_tools.extend(src.get("configured_tools", []))
 
-    # A configured pytest/tox also implies a runnable test command exists.
-    if any(t in ("pytest", "tox") for t in configured_tools):
+    # A configured test/lint tool also implies a runnable command exists.
+    if any(t in ("pytest", "tox", "phpunit", "pest") for t in configured_tools):
         has_test = True
-    if any(t in ("ruff", "black", "flake8", "isort", "mypy", "pyright") for t in configured_tools):
+    if any(t in ("ruff", "black", "flake8", "isort", "mypy", "pyright",
+                 "pint", "phpcs", "phpstan", "psalm", "php-cs-fixer", "phpmd")
+           for t in configured_tools):
         has_lint = True
 
     return {

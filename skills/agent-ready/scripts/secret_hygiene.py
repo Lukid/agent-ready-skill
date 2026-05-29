@@ -35,6 +35,7 @@ VERSION = 1
 SKIP_DIRS = {
     ".git",
     "node_modules",
+    "vendor",
     ".venv",
     "venv",
     "dist",

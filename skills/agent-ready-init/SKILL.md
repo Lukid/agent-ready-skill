@@ -1,7 +1,7 @@
 ---
 name: agent-ready-init
 description: "Scaffold a minimal, opinionated, agent-ready baseline for a new (or near-empty) project. Generates a portable-first AGENTS.md (<200 lines) with target bridges, .env.example, .gitignore secret coverage, a documented agent-execution/sandbox policy (LINCE among options), CI + pre-commit baselines, and an optional spec template — then runs a quick v2 scan to show the starting score. Use for greenfield projects; defers to /agent-ready fix on a populated existing repo."
-argument-hint: "[path] [--agents claude,codex,opencode,pi]"
+argument-hint: "[path] [--agents claude,codex,opencode,pi] [--profile net7]"
 disable-model-invocation: true
 allowed-tools: Bash(git:*) Bash(ln:*) Bash(python3:*) Bash(mkdir:*) Read Grep Glob Write
 ---
@@ -21,6 +21,7 @@ Routed as `/agent-ready init [path] [--agents ...]`.
 Parse `$ARGUMENTS` (order-independent):
 - **path** — first non-flag token: target dir (default cwd). `mkdir -p` it if absent.
 - **`--agents`** — target list (`claude,codex,opencode,pi`); drives bridges only. If absent, default portable (`AGENTS.md` only).
+- **`--profile`** — org overlay name (e.g. `net7`). If absent, look for a `.agent-ready/profile` marker; else none. When active, **read `.claude/skills/agent-ready/references/profiles/<name>.md`** and apply its "Generated-file template overrides" to the baseline below (Phase 2).
 
 ## Phase 1: LIGHTLY DETECT & GUARD
 
@@ -53,6 +54,8 @@ Generate **only missing** files. Reuse `fix`'s generators conceptually; keep con
 
 Build/test/lint in `AGENTS.md` and CI are **templated placeholders** when no real command is detected (greenfield projects usually have none yet) — clearly marked as TODO-by-stack, not invented commands.
 
+**Profile overrides**: when a profile is active, apply its `references/profiles/<name>.md` "Generated-file template overrides". For `net7`: CI baseline → `.gitlab-ci.yml` (GitLab CI) rather than `.github/workflows/ci.yml`; `AGENTS.md` → Italian-first scaffold with an `## Accessibilità & Conformità` section; the spec template → an OpenSpec-style `openspec/` baseline instead of `specs/TEMPLATE.md`; optionally add the accessibility scaffolds (`docs/accessibilita.md` stub, a11y CI job). Everything stays minimal and opinionated — still not a stack wizard.
+
 ## Phase 3: CONFIRMATION GATE
 
 List **every** file to be created, then wait for explicit approval. Mark existing files as skipped (never overwrite). Do not write before approval.
@@ -84,7 +87,7 @@ After approval, write the approved files. Create `ln -s AGENTS.md CLAUDE.md` onl
 
 ## Phase 6: QUICK SCAN
 
-Run `/agent-ready-scan <path> [--agents ...]` to compute and show the starting score:
+Run `/agent-ready-scan <path> [--agents ...] [--profile ...]` to compute and show the starting score:
 
 ```
 ## 🌱 Agent-Ready Init — Baseline Established

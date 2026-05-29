@@ -45,6 +45,36 @@ Layer maxes are **not fixed** — they depend on which sub-criteria are tagged a
 | `opencode` | `AGENTS.md`, `opencode.json`, `.opencode/agent/*.md` | `.opencode/` | `permission` in `opencode.json` | — |
 | `pi` | `AGENTS.md` or `CLAUDE.md`, `.pi/SYSTEM.md` | `.pi/` | (no native sandbox) | Agent Skills standard |
 
+## Profiles (org customization layer)
+
+A **profile** is an optional named overlay that adapts this canonical model to an organization's stack and conventions **without editing this file**. It is applied **after** the canonical rubric is loaded and **before** scores are computed or files are generated. Profiles live in [`profiles/`](profiles/) (`references/profiles/<name>.md`), are self-contained, and ship their own remediation entries for anything they add. Profiles are **additive and optional** — a scan with no profile behaves exactly as the neutral canonical model.
+
+**Selection** (first match wins):
+1. `--profile <name>` flag (explicit).
+2. a `.agent-ready/profile` marker file in the target — a single line naming the profile.
+3. none → the neutral canonical model (default; fully backward-compatible).
+
+If a named profile is not found under `references/profiles/`, warn and continue with the neutral model.
+
+**Precedence**: canonical defaults → profile overlay → explicit flags. Explicit `--agents` / `--mode` / `--format` always win over a profile's defaults.
+
+**What a profile may override** (all optional):
+- **Dimension weights** — replace one or more of the seven dimension weights.
+- **Add dimensions** — introduce extra dimensions (e.g. "Accessibility & Compliance") with their own sub-criteria and weight.
+- **Sub-criteria** — add sub-criteria to a dimension, or adjust an existing one's weight, layer tag, or evidence patterns (e.g. recognize `openspec/` for `spec_tasks_dir`).
+- **Remediation** — supply `why` / `consequence` / `fixable_by` / `fix_ref` / `effort` for any added sub-criterion, keyed by id, same shape as `remediation.md`.
+- **Generated-file templates** — override what `fix` / `init` emit (e.g. a GitLab CI `.gitlab-ci.yml` instead of GitHub Actions; an Italian-first `AGENTS.md` scaffold).
+- **Defaults** — set the default CI platform, generated-doc language, or default `--agents`.
+
+**Invariants (must hold post-overlay)**:
+- Dimension weights (canonical + profile-added − any the profile removes) **total 100**.
+- Each dimension's sub-weights **total 100**.
+- Every evaluated sub-criterion has a `portable`/`target` layer tag and a remediation entry (from `remediation.md` or the profile).
+
+**Recording**: when a profile is active, the JSON output carries `"profile": "<name>"`, and `dimensions` reflects the **post-overlay** weights and the full (possibly more than 7) dimension set, so `report`/`diff` render and compare consistently. `schema_version` stays `2` — the `profile` field and any extra dimensions are additive. A scan with **no** profile omits `profile` (or sets it `null`) and emits exactly the canonical seven dimensions.
+
+**Available profiles**: [`profiles/net7.md`](profiles/net7.md) — Net7 (GitLab-first CI, an Accessibility & Compliance dimension, OpenSpec recognition for the spec dimension, Italian-first generated docs).
+
 ## Levels
 
 | Emoji | Range | Level |
@@ -193,6 +223,7 @@ For **every sub-criterion scoring < 100**, the report explains: status & evidenc
   "timestamp": "ISO-8601",
   "mode": "brownfield|greenfield",
   "declared_agents": ["claude", "codex"],
+  "profile": "net7",
   "overall_score": 0,
   "level": "Not Ready|Partially Ready|Ready|Optimized",
   "layers": {
@@ -215,6 +246,8 @@ For **every sub-criterion scoring < 100**, the report explains: status & evidenc
 }
 ```
 
+`profile` is **optional**: present (a profile name) only when a profile overlay is active, otherwise omitted or `null`. When a profile adds dimensions, `dimensions` holds the full post-overlay set (canonical ids first, profile-added ids after) with post-overlay weights; consumers must iterate the `dimensions` keys dynamically rather than assume the canonical seven. See "Profiles (org customization layer)".
+
 Each sub-criterion entry:
 ```json
 { "score": 0, "weight": 0, "layer": "portable|target", "evidence": "string",
@@ -233,4 +266,6 @@ Agent Instructions & Context  ███████████░░░░░  
 
 ## Sync contract
 
-When any scoring detail changes, update all of: this file (canonical), [`remediation.md`](remediation.md), the router Quick Reference (`../SKILL.md`), `agent-ready-scan/SKILL.md`, and the top-level `README.md`.
+When any **base** scoring detail changes, update all of: this file (canonical), [`remediation.md`](remediation.md), the router Quick Reference (`../SKILL.md`), `agent-ready-scan/SKILL.md`, and the top-level `README.md`.
+
+**Profile overlays are exempt from this 5-file sync.** A profile under [`profiles/`](profiles/) is a self-contained overlay: its weights, added dimensions/sub-criteria, remediation, and template overrides live only in its own file and must **not** be restated across the sync sites. The sync contract governs the neutral base rubric only.

@@ -34,6 +34,7 @@ VERSION = 1
 SKIP_DIRS = {
     ".git",
     "node_modules",
+    "vendor",
     ".venv",
     "venv",
     "dist",
@@ -64,8 +65,9 @@ RUST_EXTS = {".rs"}
 RUBY_EXTS = {".rb"}
 JAVA_EXTS = {".java"}
 C_LIKE_EXTS = {".c", ".h", ".cpp", ".cc", ".hpp", ".cs"}
+PHP_EXTS = {".php"}
 
-REGEX_EXTS = JS_TS_EXTS | GO_EXTS | RUST_EXTS | RUBY_EXTS | JAVA_EXTS | C_LIKE_EXTS
+REGEX_EXTS = JS_TS_EXTS | GO_EXTS | RUST_EXTS | RUBY_EXTS | JAVA_EXTS | C_LIKE_EXTS | PHP_EXTS
 
 # Lightweight per-language symbol/definition regexes (lower confidence).
 _REGEX_SYMBOL_PATTERNS = {
@@ -97,6 +99,13 @@ _REGEX_SYMBOL_PATTERNS = {
     "c": [
         re.compile(r"^\s*(?:struct|class)\s+([A-Za-z_]\w*)"),
     ],
+    "php": [
+        re.compile(r"^\s*(?:abstract\s+|final\s+)?class\s+([A-Za-z_]\w*)"),
+        re.compile(r"^\s*interface\s+([A-Za-z_]\w*)"),
+        re.compile(r"^\s*trait\s+([A-Za-z_]\w*)"),
+        re.compile(r"^\s*enum\s+([A-Za-z_]\w*)"),
+        re.compile(r"^\s*(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+([A-Za-z_]\w*)"),
+    ],
 }
 
 # Lightweight import/reference regexes per language.
@@ -120,6 +129,10 @@ _REGEX_IMPORT_PATTERNS = {
     "c": [
         re.compile(r"""^\s*#\s*include\s+[<"]([^>"]+)[>"]"""),
     ],
+    "php": [
+        re.compile(r"^\s*use\s+([A-Za-z_\\][\w\\]*)"),
+        re.compile(r"""^\s*(?:require|require_once|include|include_once)\s*\(?\s*['"]([^'"]+)['"]"""),
+    ],
 }
 
 
@@ -136,6 +149,8 @@ def _lang_for_ext(ext: str) -> str | None:
         return "java"
     if ext in C_LIKE_EXTS:
         return "c"
+    if ext in PHP_EXTS:
+        return "php"
     return None
 
 
